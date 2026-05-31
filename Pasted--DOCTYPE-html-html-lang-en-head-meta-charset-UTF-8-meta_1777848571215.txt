@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aura | High-Fidelity Character Synthesis</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Playfair+Display:ital,wght@0,400;0,700;1,400&swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'neutral-bg': '#F9F7F2',
+                        'studio-dark': '#1A1A1A',
+                        'accent-gold': '#C5A059',
+                        'accent-terra': '#BC5D41',
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        serif: ['Playfair Display', 'serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { background-color: #F9F7F2; color: #1A1A1A; scroll-behavior: smooth; }
+        .glass-panel { background: rgba(255, 255, 255, 0.8); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.3); }
+        .shimmer { background: linear-gradient(90deg, #1A1A1A 25%, #2a2a2a 50%, #1A1A1A 75%); background-size: 200% 100%; animation: shimmer 2s infinite; }
+        @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+        .perspective-1000 { perspective: 1000px; }
+        .motion-frame { transition: transform 0.8s cubic-bezier(0.4, 0, 0.2, 1); }
+        .glow-text { text-shadow: 0 0 20px rgba(197, 160, 89, 0.3); }
+        .fade-in { animation: fadeIn 0.5s ease-out forwards; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        
+        .chat-message { max-width: 80%; padding: 12px 16px; border-radius: 1.5rem; font-size: 0.875rem; line-height: 1.4; margin-bottom: 0.5rem; }
+        .message-user { background: #1A1A1A; color: white; border-bottom-right-radius: 0.25rem; align-self: flex-end; }
+        .message-ai { background: white; color: #1A1A1A; border-bottom-left-radius: 0.25rem; align-self: flex-start; border: 1px solid #e5e7eb; }
+        .scroll-hide::-webkit-scrollbar { display: none; }
+        
+        .toggle-checkbox:checked { right: 0; border-color: #C5A059; }
+        .toggle-checkbox:checked + .toggle-label { background-color: #C5A059; }
+
+        /* Script Font */
+        .font-mono-script { font-family: 'Courier Prime', 'Courier New', monospace; }
+        
+        /* Progress Bar */
+        .progress-bar { transition: width 0.1s linear; }
+
+        /* Toast Notifications */
+        #toast-container { position: fixed; bottom: 2rem; right: 2rem; z-index: 100; display: flex; flex-direction: column; gap: 0.5rem; }
+        .studio-toast { background: #1A1A1A; color: #fff; padding: 1rem 1.5rem; border-radius: 1rem; font-size: 0.875rem; box-shadow: 0 10px 25px rgba(0,0,0,0.2); transform: translateY(100%); opacity: 0; transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1); border-left: 4px solid #C5A059; }
+        .studio-toast.show { transform: translateY(0); opacity: 1; }
+        .studio-toast.error { border-left-color: #BC5D41; }
+
+        /* Hyper-Stimulus Film Grain */
+        .film-grain { position: fixed; inset: 0; pointer-events: none; z-index: 9999; opacity: 0.04; background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E"); }
+        
+        /* Image Preview Masonry */
+        .ref-thumbnail { object-fit: cover; border-radius: 0.5rem; animation: fadeIn 0.3s ease-out; }
+    </style>
+</head>
+<body class="min-h-screen selection:bg-accent-gold/30 relative">
+    <div class="film-grain"></div>
+    <div id="toast-container"></div>
+
+    <!-- Navigation -->
+    <nav class="fixed top-0 w-full z-50 glass-panel border-b border-gray-200">
+        <div class="max-w-7xl mx-auto px-6 h-16 flex justify-between items-center">
+            <div class="flex items-center space-x-3">
+                <div class="w-8 h-8 bg-studio-dark rounded-full flex items-center justify-center text-accent-gold font-serif italic text-lg shadow-lg">A</div>
+                <span class="font-serif text-xl tracking-tight">Aura <span class="font-sans text-xs uppercase tracking-widest text-accent-gold ml-2 hidden sm:inline-block">Studio v100.5 Beta</span></span>
+            </div>
+            <div class="flex items-center space-x-6">
+                <button onclick="scrollToSection('studio')" class="text-sm font-medium hover:text-accent-gold transition-colors hidden md:block">Studio</button>
+                <button onclick="scrollToSection('post-production')" class="text-sm font-medium hover:text-accent-gold transition-colors hidden md:block">✨ Post-Production</button>
+                <button id="tts-btn" onclick="playCurrentNarrative()" class="bg-studio-dark text-white px-5 py-2 rounded-full text-xs font-bold hover:bg-accent-gold transition-all flex items-center gap-2 shadow-md">
+                    <span id="tts-icon">✨</span> <span class="hidden sm:inline-block">Narrative Audio</span>
+                </button>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Hero / Intro -->
+    <header class="pt-32 pb-12 px-6 max-w-5xl mx-auto text-center">
+        <h1 class="text-5xl md:text-7xl font-serif font-bold mb-6 leading-tight">
+            Synthesize the <br><span class="italic text-accent-gold glow-text">Inner Thirst</span>
+        </h1>
+        <div class="flex flex-col items-center gap-4">
+             <p class="text-lg text-gray-600 max-w-2xl mx-auto font-light leading-relaxed">
+                Implementing the "Semantic Navigation" framework. Constructing high-fidelity AI characters using <strong class="text-accent-gold font-normal">multi-anchor reference blending</strong>, fashion semiotics, and cinematic motion.
+            </p>
+            <button onclick="toggleAlchemist()" class="bg-accent-gold/10 text-accent-gold border border-accent-gold/20 px-6 py-2 rounded-full text-xs font-bold hover:bg-accent-gold hover:text-white transition-all shadow-sm">
+                ✨ Open Vibe Alchemist
+            </button>
+        </div>
+    </header>
+
+    <!-- Alchemist Modal -->
+    <div id="alchemist-modal" class="fixed inset-0 z-[60] flex items-center justify-center bg-studio-dark/40 backdrop-blur-sm hidden px-4 transition-opacity">
+        <div class="bg-neutral-bg w-full max-w-md p-8 rounded-[2rem] shadow-2xl space-y-6 transform transition-transform">
+            <div class="text-center">
+                <h3 class="font-serif text-2xl italic">✨ Vibe Alchemist</h3>
+                <p class="text-xs text-gray-500 uppercase tracking-widest mt-2">Translate Mood to Technical Specs</p>
+            </div>
+            <textarea id="alchemist-input" placeholder="e.g. A melancholic dawn after a night of long-distance letters..." class="w-full h-32 bg-white border border-gray-200 rounded-2xl p-4 text-sm outline-none focus:ring-2 focus:ring-accent-gold resize-none shadow-inner"></textarea>
+            <div class="flex gap-4">
+                <button onclick="toggleAlchemist()" class="flex-1 text-sm font-bold text-gray-400 py-3 hover:text-studio-dark transition-colors">Cancel</button>
+                <button onclick="runAlchemy()" class="flex-1 bg-studio-dark text-white font-bold py-3 rounded-xl hover:bg-accent-gold transition-all shadow-lg flex items-center justify-center gap-2">
+                    <span>✨ Transmute</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Critique Modal -->
+    <div id="critique-modal" class="fixed inset-0 z-[60] flex items-center justify-center bg-studio-dark/40 backdrop-blur-sm hidden px-4">
+        <div class="bg-neutral-bg w-full max-w-lg p-8 rounded-[2rem] shadow-2xl space-y-6 relative">
+            <button onclick="toggleCritique()" class="absolute top-6 right-8 text-gray-400 hover:text-studio-dark transition-colors">✕</button>
+            <div class="text-center">
+                <h3 class="font-serif text-2xl italic">✨ Cinematographer's Critique</h3>
+                <p class="text-xs text-gray-500 uppercase tracking-widest mt-2">Gemini Vision Analysis</p>
+            </div>
+            <div id="critique-content" class="bg-white border border-gray-200 rounded-2xl p-6 text-sm leading-relaxed text-gray-600 font-light italic h-48 overflow-y-auto shadow-inner whitespace-pre-wrap">
+                Awaiting frame generation for compositional breakdown and lighting physics analysis...
+            </div>
+            <button onclick="toggleCritique()" class="w-full bg-studio-dark text-white font-bold py-3 rounded-xl hover:bg-accent-gold transition-all shadow-md">Close Analysis</button>
+        </div>
+    </div>
+
+    <!-- Main Studio -->
+    <main id="studio" class="max-w-7xl mx-auto px-6 pb-20 grid grid-cols-1 lg:grid-cols-12 gap-12">
+        
+        <!-- Controls Column (Left) -->
+        <div class="lg:col-span-5 space-y-8">
+            <div class="glass-panel p-8 rounded-3xl shadow-sm space-y-6 border border-gray-200/50">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-sm font-bold uppercase tracking-widest text-gray-400">Prompt Architect</h2>
+                    <span class="px-2 py-0.5 rounded bg-accent-gold/10 text-accent-gold text-[10px] font-bold">8K MODE ACTIVE</span>
+                </div>
+
+                <div class="space-y-4">
+                    <!-- Multi-Visual Anchor Input -->
+                    <div class="relative group">
+                         <label class="block text-xs font-bold mb-2 text-gray-500 uppercase flex justify-between items-center">
+                            <span>Visual Anchors (Multi-Select)</span>
+                            <div class="flex items-center gap-3">
+                                <button onclick="clearReferences(event)" id="clear-refs-btn" class="hidden text-[10px] text-red-400 hover:text-red-600 font-bold transition-colors z-20 relative">CLEAR ALL</button>
+                                <span id="anchor-status" class="text-accent-terra hidden bg-accent-terra/10 px-2 py-0.5 rounded text-[10px]">Active</span>
+                            </div>
+                         </label>
+                        <input type="file" id="ref-upload" accept="image/*" multiple onchange="handleReferenceUpload(this)" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10 top-6">
+                        
+                        <div id="ref-preview-area" class="w-full min-h-[6rem] p-3 bg-neutral-bg border border-dashed border-gray-300 rounded-2xl flex flex-wrap gap-2 items-center justify-center transition-all group-hover:border-accent-gold group-hover:bg-white overflow-hidden relative">
+                            <div id="ref-placeholder" class="text-center w-full pointer-events-none transition-opacity duration-300">
+                                <span class="text-2xl block mb-1">⚓</span>
+                                <span class="text-[10px] text-gray-400 uppercase tracking-widest">Drop Images Here</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Semantic Navigation Radar -->
+                    <div class="mb-2 relative">
+                        <label class="block text-xs font-bold mb-2 text-gray-500 uppercase flex justify-between items-center">
+                            <span>🌌 Semantic Radar (Auto-Steering)</span>
+                            <span id="radar-coords" class="text-[10px] text-accent-gold font-mono bg-accent-gold/10 px-2 py-0.5 rounded shadow-sm">[ 0.00, 0.00 ]</span>
+                        </label>
+                        <div id="radar-container" class="w-full h-40 bg-studio-dark rounded-2xl relative overflow-hidden border border-gray-700/50 cursor-crosshair shadow-inner touch-none">
+                            <!-- Radar Grid -->
+                            <div class="absolute inset-0 opacity-10" style="background-image: linear-gradient(#C5A059 1px, transparent 1px), linear-gradient(90deg, #C5A059 1px, transparent 1px); background-size: 20px 20px;"></div>
+                            <!-- Crosshairs -->
+                            <div class="absolute inset-0 pointer-events-none">
+                                <div class="absolute top-1/2 left-0 right-0 h-px bg-accent-gold/30 shadow-[0_0_5px_#C5A059]"></div>
+                                <div class="absolute left-1/2 top-0 bottom-0 w-px bg-accent-gold/30 shadow-[0_0_5px_#C5A059]"></div>
+                            </div>
+                            <!-- Labels -->
+                            <div class="absolute top-2 left-1/2 -translate-x-1/2 text-[9px] text-gray-400 uppercase tracking-widest pointer-events-none font-bold mix-blend-screen">Ethereal / Dreamy</div>
+                            <div class="absolute bottom-2 left-1/2 -translate-x-1/2 text-[9px] text-gray-400 uppercase tracking-widest pointer-events-none font-bold mix-blend-screen">Raw / Gritty</div>
+                            <div class="absolute left-2 top-1/2 -translate-y-1/2 text-[9px] text-gray-400 uppercase tracking-widest pointer-events-none font-bold mix-blend-screen text-center w-8 leading-tight">Intimate</div>
+                            <div class="absolute right-2 top-1/2 -translate-y-1/2 text-[9px] text-gray-400 uppercase tracking-widest pointer-events-none font-bold mix-blend-screen text-center w-8 leading-tight">Grand Scale</div>
+                            
+                            <!-- Draggable Node -->
+                            <div id="radar-node" class="absolute top-1/2 left-1/2 w-5 h-5 bg-accent-gold rounded-full -translate-x-1/2 -translate-y-1/2 shadow-[0_0_20px_#C5A059] cursor-grab active:cursor-grabbing hover:scale-110 transition-transform">
+                                <div class="absolute inset-0 rounded-full animate-ping bg-accent-gold opacity-60"></div>
+                            </div>
+                        </div>
+                        <p class="text-[9px] text-gray-400 mt-2 text-center uppercase tracking-widest">Drag node to permanently align aesthetic intent</p>
+                    </div>
+
+                    <div class="relative">
+                        <label class="block text-xs font-bold mb-2 text-gray-500 uppercase flex justify-between items-center">
+                            <span>Core Intent</span>
+                            <button onclick="enhancePrompt()" class="text-[10px] text-accent-gold hover:text-accent-terra font-bold flex items-center gap-1 transition-colors relative z-20">
+                                <span>✨ ENHANCE</span>
+                            </button>
+                        </label>
+                        <textarea id="user-intent" placeholder="Describe her look and mood (e.g. dramatic lighting, intense gaze, cinematic portrait...)" 
+                                  class="w-full bg-neutral-bg border border-gray-200 rounded-2xl p-4 text-sm focus:ring-2 focus:ring-accent-gold outline-none h-24 transition-all resize-none shadow-inner"></textarea>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-xs font-bold mb-2 text-gray-500 uppercase">Wardrobe & Styling</label>
+                            <select id="fabric-type" class="w-full bg-neutral-bg border border-gray-200 rounded-xl px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-accent-gold shadow-sm">
+                                <optgroup label="Cinematic Editorial">
+                                    <option value="bias-cut Armani silk">Armani Silk (Bias-Cut)</option>
+                                    <option value="translucent chiffon layers">Chiffon Layers</option>
+                                    <option value="backless midnight slip">Backless Midnight Slip</option>
+                                    <option value="deep-v crimson velvet bodysuit">Deep-V Crimson Velvet</option>
+                                    <option value="high-slit grecian nightgown">High-Slit Grecian Silk</option>
+                                </optgroup>
+                                <optgroup label="Avant-Garde">
+                                    <option value="structured metallic bodice">Structured Metallic Bodice</option>
+                                    <option value="flowing sheer organza">Flowing Sheer Organza</option>
+                                    <option value="geometric laser-cut leather">Geometric Laser-Cut Leather</option>
+                                </optgroup>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold mb-2 text-gray-500 uppercase">Aspect Ratio</label>
+                            <select id="aspect-ratio" class="w-full bg-neutral-bg border border-gray-200 rounded-xl px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-accent-gold shadow-sm">
+                                <option value="3:4">3:4 (Editorial Portrait)</option>
+                                <option value="1:1">1:1 (Medium Format Square)</option>
+                                <option value="16:9">16:9 (Cinematic Widescreen)</option>
+                                <option value="4:3">4:3 (Classic Cinema)</option>
+                                <option value="9:16">9:16 (Vertical Canvas)</option>
+                            </select>
+                        </div>
+                    </div>
+                    
+                    <div>
+                        <label class="block text-xs font-bold mb-2 text-gray-500 uppercase mt-4">Lens System</label>
+                        <select id="lens-type" class="w-full bg-neutral-bg border border-gray-200 rounded-xl px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-accent-gold shadow-sm">
+                            <option value="85mm f/1.8 telephoto">85mm f/1.8 Prime (Portrait)</option>
+                            <option value="100mm f/2.0 macro">100mm f/2.0 (Macro/Intimate)</option>
+                            <option value="50mm cinematic prime">50mm Cinematic (Standard)</option>
+                            <option value="35mm f/1.4 wide angle">35mm f/1.4 Wide Angle (Context)</option>
+                            <option value="vintage anamorphic lens">Anamorphic Vintage (Flares)</option>
+                        </select>
+                    </div>
+
+                    <div class="pt-2">
+                        <button id="generate-btn" onclick="synthesizePortrait()" class="w-full bg-studio-dark text-white font-bold py-4 rounded-2xl hover:bg-accent-gold transition-all flex items-center justify-center gap-3 group shadow-xl relative overflow-hidden">
+                            <span id="generate-text" class="relative z-10">✨ Manifest Character</span>
+                            <span id="generate-arrow" class="group-hover:translate-x-1 transition-transform relative z-10">→</span>
+                            <div id="generate-progress" class="absolute left-0 top-0 bottom-0 bg-accent-gold w-0 transition-all duration-100 opacity-20"></div>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Strategy Insights -->
+            <div class="bg-studio-dark text-white p-6 rounded-3xl space-y-4 shadow-xl border border-gray-800">
+                <div class="flex justify-between items-center">
+                    <h3 class="font-serif text-lg italic text-accent-gold">Synthesis Matrix</h3>
+                    <div class="w-2 h-2 rounded-full bg-green-500 animate-pulse"></div>
+                </div>
+                <div id="substitution-log" class="text-[10px] space-y-2 font-mono text-gray-400 h-32 overflow-y-auto pr-2 scroll-hide">
+                    <p class="opacity-50">// Awaiting prompt parameters...</p>
+                    <p class="opacity-50">// Tensors idle.</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Preview Column (Right) -->
+        <div class="lg:col-span-7 space-y-8 flex flex-col">
+            
+            <!-- Main Canvas / Viewer -->
+            <div id="canvas-container" class="bg-white rounded-[2rem] shadow-xl border border-gray-200 overflow-hidden relative flex-grow min-h-[600px] flex flex-col group">
+                
+                <!-- Toolbar overlay -->
+                <div class="absolute top-4 right-4 z-20 flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <button onclick="toggleCritique()" class="bg-studio-dark/80 backdrop-blur text-white px-3 py-1.5 rounded-lg text-xs hover:bg-accent-gold transition flex items-center gap-1 shadow-lg">
+                        👁️ Critique
+                    </button>
+                    <button onclick="downloadImage()" class="bg-studio-dark/80 backdrop-blur text-white px-3 py-1.5 rounded-lg text-xs hover:bg-accent-gold transition shadow-lg">
+                        ↓ Save
+                    </button>
+                </div>
+
+                <!-- Aspect Ratio constraint wrapper -->
+                <div class="flex-grow flex items-center justify-center p-8 bg-neutral-bg/50">
+                    
+                    <!-- Idle State -->
+                    <div id="idle-state" class="text-center space-y-4 fade-in">
+                        <div class="w-16 h-16 rounded-full bg-accent-gold/10 flex items-center justify-center mx-auto mb-4">
+                            <span class="text-2xl opacity-50">✨</span>
+                        </div>
+                        <h3 class="font-serif text-xl text-gray-400 italic">Canvas Empty</h3>
+                        <p class="text-xs text-gray-400 uppercase tracking-widest">Adjust parameters and manifest character</p>
+                    </div>
+
+                    <!-- Loading State -->
+                    <div id="loading-state" class="hidden w-full max-w-md space-y-8 flex-col items-center">
+                        <div class="w-full aspect-[3/4] rounded-xl shimmer shadow-2xl relative overflow-hidden border border-gray-800">
+                            <!-- Technical overlay during loading -->
+                            <div class="absolute inset-0 p-6 flex flex-col justify-end">
+                                <p id="loading-phase" class="text-accent-gold font-mono text-xs uppercase tracking-widest mb-2 shadow-black drop-shadow-md">Phase 1: Initializing Latent Space...</p>
+                                <div class="w-full h-1 bg-gray-800 rounded-full overflow-hidden">
+                                    <div id="loading-bar-inner" class="h-full bg-accent-gold w-0 transition-all duration-100"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Result State -->
+                    <div id="result-state" class="hidden w-full h-full flex items-center justify-center relative">
+                        <!-- Output Image -->
+                        <img id="generated-image" src="" alt="Synthesized Character" class="max-w-full max-h-[700px] object-contain shadow-2xl rounded-sm transition-all duration-700 ease-in-out opacity-0 scale-95" style="box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);">
+                    </div>
+                </div>
+
+                <!-- Footer meta info -->
+                <div class="bg-studio-dark text-gray-400 px-6 py-4 flex justify-between items-center text-[10px] uppercase tracking-widest">
+                    <span id="meta-seed">SEED: <span class="text-accent-gold">AWAITING</span></span>
+                    <span id="meta-model">MODEL: AURA-V100.5-PRO</span>
+                    <span id="meta-res">RES: <span class="text-white">--</span></span>
+                </div>
+            </div>
+
+            <!-- Post-Production Module (Initially hidden or disabled) -->
+            <div id="post-production" class="glass-panel p-6 rounded-3xl shadow-sm border border-gray-200/50 opacity-50 pointer-events-none transition-opacity duration-500">
+                <div class="flex justify-between items-center mb-6">
+                    <h3 class="font-serif text-lg italic">✨ Post-Production</h3>
+                    <span class="text-[10px] uppercase tracking-widest text-gray-400">Color Grading & FX</span>
+                </div>
+                
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <div>
+                        <label class="flex justify-between text-xs font-bold text-gray-500 uppercase mb-2">
+                            <span>Film Grain</span> <span id="val-grain" class="text-accent-gold">15%</span>
+                        </label>
+                        <input type="range" min="0" max="100" value="15" oninput="updateFX('grain', this.value)" class="w-full accent-accent-gold h-1 bg-gray-200 rounded-lg appearance-none cursor-pointer">
+                    </div>
+                    <div>
+                        <label class="flex justify-between text-xs font-bold text-gray-500 uppercase mb-2">
+                            <span>Cinematic Contrast</span> <span id="val-contrast" class="text-accent-gold">1.1x</span>
+                        </label>
+                        <input type="range" min="10" max="150" value="110" oninput="updateFX('contrast', this.value)" class="w-full accent-accent-gold h-1 bg-gray-200 rounded-lg appearance-none cursor-pointer">
+                    </div>
+                    <div>
+                        <label class="flex justify-between text-xs font-bold text-gray-500 uppercase mb-2">
+                            <span>Warmth (LUT)</span> <span id="val-warmth" class="text-accent-gold">+5</span>
+                        </label>
+                        <input type="range" min="-50" max="50" value="5" oninput="updateFX('warmth', this.value)" class="w-full accent-accent-gold h-1 bg-gray-200 rounded-lg appearance-none cursor-pointer">
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <script>
+        const apiKey = ""; // Populated automatically at runtime
+
+        // --- State Management ---
+        let uploadedFiles = [];
+        let isSynthesizing = false;
+        let synthesisProgress = 0;
+        let radarX = 0.00;
+        let radarY = 0.00;
+        let currentAudio = null;
+
+        // --- API Helpers ---
+        async function fetchGeminiText(prompt) {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+            const response = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+            });
+            const data = await response.json();
+            return data.candidates[0].content.parts[0].text;
+        }
+
+        async function fetchGeminiVision(prompt, base64) {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+            const response = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    contents: [{ role: "user", parts: [
+                        { text: prompt },
+                        { inlineData: { mimeType: "image/png", data: base64 } }
+                    ]}]
+                })
+            });
+            const data = await response.json();
+            return data.candidates[0].content.parts[0].text;
+        }
+
+        async function fetchImagen(prompt) {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/imagen-4.0-generate-001:predict?key=${apiKey}`;
+            const response = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ instances: { prompt: prompt }, parameters: { sampleCount: 1 } })
+            });
+            const data = await response.json();
+            if(!data.predictions) throw new Error("Image generation failed.");
+            return `data:image/png;base64,${data.predictions[0].bytesBase64Encoded}`;
+        }
+
+        async function fetchTTS(text) {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${apiKey}`;
+            const response = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    contents: [{ parts: [{ text: `Read this character prompt cinematically: ${text}` }] }],
+                    generationConfig: {
+                        responseModalities: ["AUDIO"],
+                        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Aoede" } } }
+                    }
+                })
+            });
+            const data = await response.json();
+            const mimeType = data.candidates[0].content.parts[0].inlineData.mimeType;
+            const rateMatch = mimeType.match(/rate=(\d+)/);
+            const sampleRate = rateMatch ? parseInt(rateMatch[1]) : 24000;
+            const base64Audio = data.candidates[0].content.parts[0].inlineData.data;
+            return pcmToWav(base64Audio, sampleRate);
+        }
+
+        function pcmToWav(base64Data, sampleRate) {
+            const binaryString = atob(base64Data);
+            const bytes = new Uint8Array(binaryString.length);
+            for (let i = 0; i < binaryString.length; i++) bytes[i] = binaryString.charCodeAt(i);
+            
+            const buffer = new ArrayBuffer(44 + bytes.length);
+            const view = new DataView(buffer);
+            
+            const writeString = (view, offset, string) => {
+                for (let i = 0; i < string.length; i++) view.setUint8(offset + i, string.charCodeAt(i));
+            };
+            
+            writeString(view, 0, 'RIFF');
+            view.setUint32(4, 36 + bytes.length, true);
+            writeString(view, 8, 'WAVE');
+            writeString(view, 12, 'fmt ');
+            view.setUint32(16, 16, true);
+            view.setUint16(20, 1, true);
+            view.setUint16(22, 1, true);
+            view.setUint32(24, sampleRate, true);
+            view.setUint32(28, sampleRate * 2, true);
+            view.setUint16(32, 2, true);
+            view.setUint16(34, 16, true);
+            writeString(view, 36, 'data');
+            view.setUint32(40, bytes.length, true);
+            
+            new Uint8Array(buffer, 44).set(bytes);
+            return new Blob([buffer], { type: 'audio/wav' });
+        }
+
+        // --- UI Utilities ---
+        function scrollToSection(id) {
+            document.getElementById(id).scrollIntoView({ behavior: 'smooth' });
+        }
+
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            toast.className = `studio-toast ${type === 'error' ? 'error' : ''}`;
+            toast.textContent = message;
+            container.appendChild(toast);
+            
+            setTimeout(() => toast.classList.add('show'), 10);
+            setTimeout(() => {
+                toast.classList.remove('show');
+                setTimeout(() => toast.remove(), 400);
+            }, 3000);
+        }
+
+        function logToMatrix(text, isSystem = false) {
+            const log = document.getElementById('substitution-log');
+            const p = document.createElement('p');
+            
+            if (log.children.length > 0 && log.children[0].textContent.includes('Awaiting')) {
+                log.innerHTML = '';
+            }
+
+            const timestamp = new Date().toISOString().split('T')[1].substring(0,8);
+            if (isSystem) {
+                p.innerHTML = `<span class="text-accent-gold">[SYS]</span> ${text}`;
+            } else {
+                p.innerHTML = `<span class="text-gray-500">[${timestamp}]</span> <span class="text-white">${text}</span>`;
+            }
+            
+            log.appendChild(p);
+            log.scrollTop = log.scrollHeight;
+        }
+
+        // --- Reference Upload Logic ---
+        function handleReferenceUpload(input) {
+            const files = Array.from(input.files);
+            if (!files.length) return;
+
+            const previewArea = document.getElementById('ref-preview-area');
+            const placeholder = document.getElementById('ref-placeholder');
+            const clearBtn = document.getElementById('clear-refs-btn');
+            const status = document.getElementById('anchor-status');
+
+            placeholder.classList.add('hidden');
+            clearBtn.classList.remove('hidden');
+            status.classList.remove('hidden');
+
+            files.forEach(file => {
+                if (!file.type.startsWith('image/')) return;
+                
+                uploadedFiles.push(file);
+                const reader = new FileReader();
+                
+                reader.onload = (e) => {
+                    const img = document.createElement('img');
+                    img.src = e.target.result;
+                    img.className = 'w-16 h-16 ref-thumbnail shadow-sm border border-gray-200/50';
+                    previewArea.insertBefore(img, placeholder);
+                };
+                reader.readAsDataURL(file);
+            });
+
+            showToast(`${files.length} anchor(s) embedded.`);
+            logToMatrix(`Injected ${files.length} visual anchor(s).`);
+        }
+
+        function clearReferences(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            
+            uploadedFiles = [];
+            document.getElementById('ref-upload').value = '';
+            
+            const previewArea = document.getElementById('ref-preview-area');
+            const images = previewArea.querySelectorAll('img');
+            images.forEach(img => img.remove());
+
+            document.getElementById('ref-placeholder').classList.remove('hidden');
+            document.getElementById('clear-refs-btn').classList.add('hidden');
+            document.getElementById('anchor-status').classList.add('hidden');
+            
+            showToast('Visual anchors cleared.');
+            logToMatrix(`Cleared visual anchor buffer.`, true);
+        }
+
+        // --- Semantic Radar Logic ---
+        const radarContainer = document.getElementById('radar-container');
+        const radarNode = document.getElementById('radar-node');
+        const radarCoordsDisplay = document.getElementById('radar-coords');
+        let isDragging = false;
+
+        function updateRadarPosition(clientX, clientY) {
+            const rect = radarContainer.getBoundingClientRect();
+            let x = Math.max(0.05, Math.min(0.95, (clientX - rect.left) / rect.width));
+            let y = Math.max(0.05, Math.min(0.95, (clientY - rect.top) / rect.height));
+
+            radarNode.style.left = `${x * 100}%`;
+            radarNode.style.top = `${y * 100}%`;
+
+            radarX = ((x - 0.5) * 2).toFixed(2);
+            radarY = ((0.5 - y) * 2).toFixed(2);
+
+            radarCoordsDisplay.textContent = `[ ${radarX > 0 ? '+'+radarX : radarX}, ${radarY > 0 ? '+'+radarY : radarY} ]`;
+        }
+
+        radarNode.addEventListener('mousedown', () => isDragging = true);
+        document.addEventListener('mouseup', () => {
+            if (isDragging) {
+                isDragging = false;
+                logToMatrix(`Radar locked to Intimacy/Scale: ${radarX}, Ethereal/Gritty: ${radarY}`);
+            }
+        });
+        document.addEventListener('mousemove', (e) => {
+            if (!isDragging) return;
+            updateRadarPosition(e.clientX, e.clientY);
+        });
+
+        radarNode.addEventListener('touchstart', (e) => { isDragging = true; e.preventDefault(); }, {passive: false});
+        document.addEventListener('touchend', () => isDragging = false);
+        document.addEventListener('touchmove', (e) => {
+            if (!isDragging) return;
+            updateRadarPosition(e.touches[0].clientX, e.touches[0].clientY);
+            e.preventDefault();
+        }, {passive: false});
+
+        // --- Modals & Gemini Text Integrations ---
+        function toggleAlchemist() {
+            const modal = document.getElementById('alchemist-modal');
+            modal.classList.toggle('hidden');
+            if(!modal.classList.contains('hidden')) {
+                document.getElementById('alchemist-input').focus();
+            }
+        }
+
+        async function runAlchemy() {
+            const input = document.getElementById('alchemist-input').value;
+            if(!input.trim()) return showToast('Please enter a mood description first.', 'error');
+            
+            toggleAlchemist();
+            showToast('Transmuting mood via LLM...');
+            logToMatrix(`Connecting to Gemini Flash... transmuting mood.`, true);
+            
+            try {
+                const prompt = `Convert this simple mood/vibe description into a highly technical, comma-separated image generation prompt for a cinematic portrait. Include specific mentions of lighting (e.g., chiaroscuro, volumetric), camera lens, film stock, and mood. Keep it under 40 words. Mood: "${input}"`;
+                const enhancedText = await fetchGeminiText(prompt);
+                
+                document.getElementById('user-intent').value = enhancedText.trim();
+                showToast('Alchemy successful. Intent updated.');
+                logToMatrix(`Alchemist transmutation complete. NLP vectors aligned.`, true);
+            } catch (e) {
+                showToast('API Error during transmutation.', 'error');
+                logToMatrix(`Gemini API Error: ${e.message}`, true);
+            }
+        }
+
+        async function toggleCritique() {
+            const modal = document.getElementById('critique-modal');
+            const content = document.getElementById('critique-content');
+            
+            modal.classList.toggle('hidden');
+            
+            if(!modal.classList.contains('hidden')) {
+                const img = document.getElementById('generated-image');
+                if (img.src && img.src.startsWith('data:image')) {
+                    content.innerHTML = `<span class="animate-pulse text-accent-gold">Gemini Vision is analyzing the latent structure...</span>`;
+                    try {
+                        const base64 = img.src.split(',')[1];
+                        const prompt = "Analyze this image as a master cinematographer. Provide a concise critique formatted in 3 short paragraphs covering: 1. Composition, 2. Lighting Physics, 3. Semiotics/Mood. Do not use asterisks or markdown formatting.";
+                        const analysis = await fetchGeminiVision(prompt, base64);
+                        content.textContent = analysis;
+                    } catch (e) {
+                        content.innerHTML = `<span class="text-red-500">Vision API Error: ${e.message}</span>`;
+                    }
+                } else {
+                    content.innerHTML = `Awaiting API-generated frame for compositional breakdown and lighting physics analysis...`;
+                }
+            }
+        }
+
+        async function enhancePrompt() {
+            const intentEl = document.getElementById('user-intent');
+            if(!intentEl.value) return showToast('Enter core intent first.', 'error');
+            
+            showToast('Enhancing with Gemini...');
+            logToMatrix('Consulting Gemini for prompt enhancement...');
+            try {
+                const prompt = `Take the following image generation prompt and enhance it to be vastly more descriptive, professional, and cinematic. Focus on high-fidelity details, photorealism, and artistic direction. Output ONLY the enhanced prompt. Prompt: "${intentEl.value}"`;
+                const enhanced = await fetchGeminiText(prompt);
+                intentEl.value = enhanced.trim();
+                showToast('Prompt technically enhanced.');
+                logToMatrix('Appended high-fidelity quality boosters via LLM.');
+            } catch (e) {
+                showToast('Error enhancing prompt.', 'error');
+            }
+        }
+
+        // --- Synthesis Simulation (Imagen 4.0) ---
+        async function synthesizePortrait() {
+            if (isSynthesizing) return;
+            
+            const btn = document.getElementById('generate-btn');
+            const intent = document.getElementById('user-intent').value;
+            const aspect = document.getElementById('aspect-ratio').value;
+            const lens = document.getElementById('lens-type').value;
+            const fabric = document.getElementById('fabric-type').value;
+            
+            if (!intent.trim()) {
+                showToast("Please define Core Intent before manifesting.", "error");
+                return;
+            }
+
+            isSynthesizing = true;
+            document.getElementById('idle-state').classList.add('hidden');
+            document.getElementById('result-state').classList.add('hidden');
+            document.getElementById('loading-state').classList.remove('hidden');
+            document.getElementById('loading-state').classList.add('flex');
+            document.getElementById('post-production').classList.add('opacity-50', 'pointer-events-none');
+            
+            document.getElementById('generate-text').textContent = "Synthesizing...";
+            btn.classList.add('cursor-wait');
+
+            logToMatrix(`--- INITIALIZING SYNTHESIS SEQUENCE ---`, true);
+            logToMatrix(`Aspect Ratio: ${aspect} | Lens: ${lens}`);
+            logToMatrix(`Semantic Bias: X[${radarX}] Y[${radarY}]`);
+
+            // Simulating UI phases while API works
+            const bar = document.getElementById('loading-bar-inner');
+            const phaseText = document.getElementById('loading-phase');
+            synthesisProgress = 0;
+            const progressInterval = setInterval(() => {
+                synthesisProgress += 1;
+                if(synthesisProgress > 90) synthesisProgress = 90; // Stall at 90% until API returns
+                bar.style.width = `${synthesisProgress}%`;
+                
+                if(synthesisProgress === 10) phaseText.textContent = "Phase 1: Compiling latent text vectors...";
+                if(synthesisProgress === 40) phaseText.textContent = "Phase 2: Connecting to Imagen 4.0 API...";
+                if(synthesisProgress === 70) phaseText.textContent = "Phase 3: Rendering lighting physics and textures...";
+            }, 100);
+
+            try {
+                let moodContext = "";
+                if (radarX > 0) moodContext += "Grand Scale epic backdrop, "; else moodContext += "Intimate close-up, ";
+                if (radarY > 0) moodContext += "Ethereal and Dreamy atmospheric, "; else moodContext += "Raw and Gritty cinematic, ";
+
+                // Adjust aspect ratio words for prompt optimization
+                let aspectWord = "portrait framing";
+                if(aspect === '16:9') aspectWord = "cinematic widescreen framing";
+                if(aspect === '1:1') aspectWord = "medium format square framing";
+
+                const fullPrompt = `A cinematic masterpiece portrait of a character. ${intent}. Wardrobe styling: ${fabric}. Shot on: ${lens}. Mood and environment: ${moodContext}. Framing: ${aspectWord}. Highly detailed, photorealistic, volumetric lighting, 8k resolution.`;
+                
+                logToMatrix(`Prompting Imagen 4.0: ${fullPrompt.substring(0, 50)}...`);
+                
+                const imageDataUrl = await fetchImagen(fullPrompt);
+                
+                clearInterval(progressInterval);
+                bar.style.width = '100%';
+                phaseText.textContent = "Phase 4: Output received. Finalizing...";
+
+                setTimeout(() => {
+                    document.getElementById('loading-state').classList.add('hidden');
+                    document.getElementById('loading-state').classList.remove('flex');
+                    showResult(aspect, imageDataUrl);
+                }, 500);
+
+            } catch (e) {
+                clearInterval(progressInterval);
+                document.getElementById('loading-state').classList.add('hidden');
+                document.getElementById('loading-state').classList.remove('flex');
+                document.getElementById('idle-state').classList.remove('hidden');
+                
+                document.getElementById('generate-text').textContent = "✨ Manifest Character";
+                btn.classList.remove('cursor-wait');
+                isSynthesizing = false;
+                
+                showToast("Generation failed: " + e.message, "error");
+                logToMatrix(`API Error: ${e.message}`, true);
+            }
+        }
+
+        function showResult(aspectRatio, imageDataUrl) {
+            const resultContainer = document.getElementById('result-state');
+            const img = document.getElementById('generated-image');
+            
+            resultContainer.classList.remove('hidden');
+            img.src = imageDataUrl;
+            
+            let w = "100%", h = "auto";
+            switch(aspectRatio) {
+                case '1:1': w = "600px"; h = "600px"; break;
+                case '16:9': w = "800px"; h = "450px"; break;
+                case '4:3': w = "600px"; h = "450px"; break;
+                case '3:4': w = "450px"; h = "600px"; break;
+                case '9:16': w = "400px"; h = "711px"; break;
+            }
+            
+            img.style.width = w;
+            img.style.height = h;
+            img.style.objectFit = 'cover';
+            
+            setTimeout(() => {
+                img.classList.remove('opacity-0', 'scale-95');
+                img.classList.add('opacity-100', 'scale-100');
+            }, 100);
+
+            const seed = Math.floor(Math.random() * 9000000000) + 1000000000;
+            document.getElementById('meta-seed').innerHTML = `SEED: <span class="text-accent-gold">${seed}</span>`;
+            document.getElementById('meta-model').innerHTML = `MODEL: IMAGEN-4.0`;
+            document.getElementById('meta-res').innerHTML = `RES: <span class="text-white">API RENDER</span>`;
+
+            const btn = document.getElementById('generate-btn');
+            document.getElementById('generate-text').textContent = "✨ Manifest Character";
+            btn.classList.remove('cursor-wait');
+            isSynthesizing = false;
+
+            document.getElementById('post-production').classList.remove('opacity-50', 'pointer-events-none');
+            
+            logToMatrix(`Synthesis Complete. High-fidelity output rendered.`, true);
+            showToast("Character Manifested Successfully.");
+        }
+
+        // --- Post Production (CSS Filters) ---
+        function updateFX(type, val) {
+            const img = document.getElementById('generated-image');
+            const docGrain = document.querySelector('.film-grain');
+            
+            if(type === 'grain') {
+                document.getElementById('val-grain').textContent = `${val}%`;
+                docGrain.style.opacity = (val / 100) * 0.15;
+            }
+            if(type === 'contrast') document.getElementById('val-contrast').textContent = `${(val/100).toFixed(1)}x`;
+            if(type === 'warmth') document.getElementById('val-warmth').textContent = val > 0 ? `+${val}` : val;
+
+            const cVal = document.getElementById('val-contrast').textContent.replace('x', '');
+            const sepiaVal = document.getElementById('val-warmth').textContent;
+            
+            let sepiaCalc = parseInt(sepiaVal) > 0 ? (parseInt(sepiaVal) * 2) + '%' : '0%';
+            let hueCalc = parseInt(sepiaVal) < 0 ? (parseInt(sepiaVal) * -2) + 'deg' : '0deg';
+
+            img.style.filter = `contrast(${cVal}) sepia(${sepiaCalc}) hue-rotate(${hueCalc})`;
+        }
+
+        function downloadImage() {
+            showToast("Downloading artifact...");
+            const a = document.createElement('a');
+            a.href = document.getElementById('generated-image').src;
+            a.download = `aura-synthesis-${Date.now()}.png`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+        }
+
+        // --- TTS Narrative ---
+        async function playCurrentNarrative() {
+            const intent = document.getElementById('user-intent').value;
+            if(!intent.trim()) return showToast("No narrative to play. Describe your intent.", "error");
+
+            const btn = document.getElementById('tts-btn');
+            const icon = document.getElementById('tts-icon');
+
+            if (currentAudio) {
+                currentAudio.pause();
+                currentAudio = null;
+                icon.textContent = "✨";
+                btn.classList.remove('bg-accent-gold'); btn.classList.add('bg-studio-dark');
+                return;
+            }
+
+            icon.textContent = "⏳";
+            showToast("Synthesizing cinematic voiceover...");
+
+            try {
+                const audioBlob = await fetchTTS(intent);
+                const audioUrl = URL.createObjectURL(audioBlob);
+                currentAudio = new Audio(audioUrl);
+                
+                currentAudio.onplay = () => {
+                    icon.textContent = "⏸️"; 
+                    btn.classList.add('bg-accent-gold'); 
+                    btn.classList.remove('bg-studio-dark');
+                };
+                currentAudio.onended = () => {
+                    icon.textContent = "✨"; 
+                    btn.classList.remove('bg-accent-gold'); 
+                    btn.classList.add('bg-studio-dark');
+                    currentAudio = null;
+                };
+                
+                await currentAudio.play();
+            } catch (e) {
+                showToast("TTS Error: " + e.message, "error");
+                icon.textContent = "✨";
+            }
+        }
+
+        // Initial setup
+        window.onload = () => {
+            logToMatrix("Aura Studio Initialized.", true);
+            logToMatrix("Connecting to Gemini API Gateway...", true);
+            logToMatrix("Ready for semantic steering.");
+        };
+
+    </script>
+</body>
+</html>
